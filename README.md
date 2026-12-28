@@ -1,5 +1,11 @@
 # ThinkPad X1 Carbon 6th Gen — Synaptics `06cb:009a` fingerprint reader on Linux
 
+![Status: working](https://img.shields.io/badge/status-working-brightgreen)
+![Fingerprint: Synaptics 06cb:009a](https://img.shields.io/badge/fingerprint-Synaptics%2006cb%3A009a-blue)
+![Platform: Arch / EndeavourOS](https://img.shields.io/badge/platform-Arch%20%2F%20EndeavourOS-1793d1)
+[![AUR: libfprint-2-tod1-synaptics009a](https://img.shields.io/badge/AUR-libfprint--2--tod1--synaptics009a-1793d1)](https://aur.archlinux.org/packages/libfprint-2-tod1-synaptics009a)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 Getting the fingerprint reader working on a **Lenovo ThinkPad X1 Carbon 6th Gen** running **EndeavourOS / Arch Linux**, using the community native `libfprint-2-tod1` driver.
 
 **Status: working — enrollment + `verify-match` confirmed.** Includes the extra one-time steps needed for a sensor whose flash was still blank/unpaired (which the AUR driver's own setup script does not handle).
@@ -21,6 +27,8 @@ Getting the fingerprint reader working on a **Lenovo ThinkPad X1 Carbon 6th Gen*
 | Desktop | KDE Plasma on Wayland (PAM via `system-auth` / `sudo`) |
 | Driver stack | `fprintd 1.94.5-2`, `libfprint-tod-git 1.95.1+tod1-1`, `libfprint-2-tod1-synaptics009a 0.1.0-6` |
 | Tested | 2026-12-28 |
+
+> **Hardware scope:** These notes target the Synaptics `06cb:009a` reader on Arch-based systems. The same sensor is used in ThinkPad T480/T480s/X280/P52s and X1 Carbon 6th Gen, so the approach should apply to those too — but only the X1C6 `20KGS40214` above was tested. Steps 2 (flash pairing) and 5 (DB2 storage init) are only needed on a blank/unpaired sensor; the pairing helper refuses to reformat an already-partitioned flash, so existing Windows fingerprints are not wiped by re-running it.
 
 ---
 
@@ -73,6 +81,7 @@ so fingerprint auth now works for `sudo`, SDDM/login and lock screen, with passw
 - Arch-based system with an AUR helper (`yay` or `paru`), `git`, `python` (venv), and internet access.
 - Run as your **normal desktop user** (not root). The scripts call `sudo` where needed and `yay` refuses to run as root.
 - Keep your password login working.
+- The scripts are short and readable — review them before running. They stop/start `fprintd`, install an AUR package, and (only if the sensor flash reports **0 partitions**) format the sensor flash and write TLS pairing credentials. Steps 2 and 5 use a temporary `python-validity` checkout in `/tmp/thinkpad-06cb009a-fp`; `python-validity` is **not** installed as a system package/daemon.
 
 ```bash
 git clone https://github.com/MrLukeSmith/thinkpad-x1-carbon-6-fingerprint-linux.git
@@ -116,7 +125,7 @@ The Python helpers under `scripts/helpers/` import `python-validity` from the te
 
 ## Manual commands (what actually fixed each problem)
 
-If you prefer to understand/reproduce without the wrapper scripts:
+If you prefer to understand/reproduce without the wrapper scripts, run these from the repo root. The helpers expect the temporary environment `/tmp/thinkpad-06cb009a-fp` (venv + pinned `python-validity` checkout), which `scripts/02-pair-sensor.sh` creates — run that once first, or let it do step 2 for you.
 
 ### 1. Install
 
@@ -207,7 +216,9 @@ lsusb -d 06cb:009a
 | Symptom / log | Meaning / fix |
 |---|---|
 | `fprintd-enroll`: `No devices available` | Driver not loaded/installed, or wrong libfprint build. Confirm `pacman -Q libfprint-tod-git libfprint-2-tod1-synaptics009a` and `libfprint-git` is **not** installed. |
+| `No devices available` after a system update | A `libfprint` / `libfprint-git` package update may have replaced `libfprint-tod-git`. Check `pacman -Q libfprint-tod-git libfprint libfprint-git`; reinstall `libfprint-tod-git` and `libfprint-2-tod1-synaptics009a`. |
 | `0x04af` / `StoragePartRead` / `0x04aa` on setup | Sensor flash is unpaired/blank. Run `scripts/02-pair-sensor.sh`. |
+| `unpack requires a buffer of 14 bytes` (or `FlashInfo` crash) | Some blank-flash units return a short 2-byte response to `GetFlashInfo`; see [python-validity #272](https://github.com/uunicorn/python-validity/issues/272) / [PR #290](https://github.com/uunicorn/python-validity/pull/290) for the workaround. A suspend/resume cycle can also change the flash reply state. |
 | `Synaptics USB sensor 06cb:009a not found on bus` | Sensor is mid-reboot/re-enumeration after `fprintd` stop, firmware upload or calibration. Wait for `lsusb -d 06cb:009a` and retry / use these scripts. |
 | `Db2GetStorage (0x4b) ... 0x04b3 (ObjectNotFound)` | `StgWindsor` missing on fresh flash. Run `scripts/05-init-db.sh`. |
 | `verify-no-match` on a quick tap | Press firmer and hold ~1 second. The failed attempt here was a 76 ms capture. |
@@ -235,6 +246,8 @@ Keep password fallback available. Note `sufficient` means a match skips password
 sudo synaptics009a-pam --undo          # if you enabled it with that helper
 sudo systemctl stop fprintd
 yay -Rns libfprint-2-tod1-synaptics009a
+rm -rf /tmp/thinkpad-06cb009a-fp       # temporary python-validity checkout + venv
+# optional: sudo rm -rf /var/lib/fprint   # cached pairing/calibration; fprintd recreates the dir
 # optional: reinstall stock libfprint if you want stock fprintd back
 ```
 
@@ -258,3 +271,13 @@ Sensor flash (firmware, pairing, calibration and enrolled templates) remains on 
 - [`uunicorn/python-validity`](https://github.com/uunicorn/python-validity) — reverse-engineered Synaptics/Validity protocol, used here only for one-time pairing and DB2 storage initialization.
 - [`libfprint`](https://fprint.freedesktop.org/) / `fprintd` and the `libfprint-tod` fork.
 - Relevant upstream notes: [python-validity issue #272](https://github.com/uunicorn/python-validity/issues/272) (Python 3.14/libusb quirks), [libfprint merge request !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626) (open native Validity support work).
+
+---
+
+## Contributing / reporting issues
+
+This repo documents one working configuration, not an upstream driver. If it helps on another `06cb:009a` ThinkPad (T480/T480s/X280/P52s/etc.), issues or PRs with your laptop model, distro/kernel, and `./scripts/doctor.sh` output (redact serial numbers) are welcome.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Scripts are provided as-is, without warranty; use at your own risk.
