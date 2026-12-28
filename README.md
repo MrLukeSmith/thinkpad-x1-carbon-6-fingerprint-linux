@@ -105,6 +105,8 @@ The script asks for confirmation, then walks through the six steps. During calib
 
 Each step is idempotent where possible: pairing refuses to reformat a partitioned flash, calibration skips if the calibration file exists, firmware upload skips if the extension is already loaded, DB init skips if `StgWindsor` exists, and enrollment is skipped if fingerprints are already enrolled.
 
+> Steps 2–5 intentionally leave `fprintd` stopped while the sensor is being worked on (each sensor reboot releases it); step 6 starts it again. If you run intermediate steps individually, finish with `scripts/06-enroll-verify.sh` or `sudo systemctl start fprintd`.
+
 ---
 
 ## How the scripts work
@@ -260,7 +262,7 @@ Sensor flash (firmware, pairing, calibration and enrolled templates) remains on 
 - This is a **community / AUR driver**, not upstream-supported `libfprint`; it depends on `libfprint-tod-git` (a TOD fork) and closed Synaptics firmware extracted from Lenovo's Windows driver package (`nz3gf07w.exe`).
 - Tested on one X1 Carbon 6th Gen running EndeavourOS. Other X1C6 units, BIOS states, or distros may differ, especially whether the flash is already paired (e.g. if Windows was previously used, step 2 may be skipped).
 - Updates to `libfprint`/`fprintd` or AUR rebuilds can break the TOD driver; after fingerprint-related updates check `pacman -Q libfprint-tod-git` and `fprintd-list "$USER"`.
-- The `libfprint-2-tod1-xps9300-bin` package on this machine is an unrelated Goodix driver for a Dell XPS 9300 and is harmless/ignored.
+- On the tested machine, `libfprint-2-tod1-xps9300-bin` (an unrelated Goodix driver for a Dell XPS 9300) was also installed. Other `libfprint-2-tod1-*` plugins are harmless as long as they don't conflict; only `libfprint-2-tod1-synaptics009a` is used for this sensor.
 
 ---
 
